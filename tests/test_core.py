@@ -248,6 +248,33 @@ def test_generative_fallback_for_backend_without_logprobs(tmp_path):
     assert all(x.protocol == "choice_generate" for x in r.results)
 
 
+def test_render_is_what_the_scorers_send(tmp_path):
+    from examroom.scoring import render, resolve_protocol
+
+    class Rec:
+        supports_generate = True
+        info, stats = BackendInfo(backend="dummy", model="rec"), Stats()
+
+        def __init__(self, logprobs): self.supports_logprobs, self.sent = logprobs, None
+        def loglik(self, prompt, conts): self.sent = prompt; return [(-1.0, 1)] * len(conts)
+        def generate(self, prompt, max_tokens, temperature, n): self.sent = prompt; return ["A"] * n
+
+    s = make_suite(tmp_path)
+    task, item = next(s.iter_items())
+    for logprobs in (True, False):
+        for scoring in ({}, {"instruction": "Only the letter."}):
+            t = task.model_copy(update={"scoring": scoring})
+            be = Rec(logprobs)
+            score_item(item, t, be)
+            r = render(item, t, resolve_protocol(item.kind, be))
+            assert r.text == be.sent
+            assert r.messages == (None if logprobs else [{"role": "user", "content": be.sent}])
+    num = Item(id="n", kind=Kind.NUMERIC, prompt="2+2?", target="4")
+    t = Task(name="n", file="n.jsonl", kind=Kind.NUMERIC, scoring={"instruction": "Number only."})
+    assert render(num, t).text == "2+2?\n\nNumber only."
+    assert render(item, task, "choice_generate").protocol == Kind.CHOICE_GENERATE   # ledger rows store strings
+
+
 def test_report_renders(tmp_path):
     import json
     from examroom.ledger import Ledger
