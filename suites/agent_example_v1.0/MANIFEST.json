@@ -1,0 +1,30 @@
+{
+  "suite": "agent_example",
+  "version": "1.0",
+  "content_hash": "3b00c1e28cdc4461",
+  "frozen_at": "2026-10-05T10:17:22+00:00",
+  "git_commit": "9b5a3fbf01293f568bdfefbb3e95aa5313f9f523",
+  "n_items": 10,
+  "meta": {
+    "status": "example",
+    "generator": "scripts/author_agent_example.py"
+  },
+  "files": {
+    "support_en.jsonl": {
+      "task": "support_en",
+      "kind": "agent",
+      "n_items": 10,
+      "provenance": {
+        "hand:None": 10
+      },
+      "seeds": [],
+      "categories": {
+        "lookup": 4,
+        "compare": 1,
+        "chain": 2,
+        "error": 2,
+        "out": 1
+      }
+    }
+  }
+}

@@ -231,8 +231,27 @@ world that item's tools answer from). The runner drives the model through native
 tool calling (`openai:`, `anthropic:`) until it answers without a tool call or runs
 out of turns (task `scoring.max_turns`, default 8; `scoring.system` sets a system
 prompt). The checker then scores the whole episode, `{"steps", "final", "stop"}`.
-`suites/crc_tools_v0.1` is the worked example: a mock surgery-risk model service
-with prediction, SHAP and kNN tools.
+
+To build a tool-calling benchmark of your own, start from `suites/agent_example_v1.0`.
+It is a 10-item template: a bookshop support assistant with three tools, covering
+lookups, chained calls, API errors and a request the tools cannot serve. Copy it and
+change three things:
+
+- `mock_api.py`: your tools as `TOOLS` (MCP-style `name`/`description`/`inputSchema`)
+  and `call(name, arguments, fixture)`. Answer only from `fixture`, the item's own
+  world, so every answer is known in advance. Return problems as `{"error": ...}`:
+  the model is tested on what it does with them, and an exception stops the run.
+- `checker.py`: `score(item, episode)` returns a float or `{"score", "tiers", "failed"}`.
+  The template requires calls, checks facts by regex and scores 0 when the answer
+  states a number that neither the request nor a tool result contains.
+- `scripts/author_agent_example.py`: your cases. Each item's `target` is JSON with the
+  reference trajectory (`calls`, `final`), which the conformance test replays against
+  the mock and requires to score 1.0, plus whatever your checker reads.
+
+Both suite-local modules are hash-covered, so freeze after authoring and bump the
+version for any change. `suites/crc_tools_v0.1` is the full-size example: a mock
+surgery-risk model service with prediction, SHAP and kNN tools, and a stricter
+checker that only counts results about the requested patient.
 
 Programmatic authoring: `examroom.authoring.templates.Builder` — see
 `scripts/author_world_model.py`.
