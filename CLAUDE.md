@@ -43,6 +43,7 @@ Data flow: `items.load_suite` → `backends.load_backend("<type>:<model>")` → 
 - `program` items reference `"./checker.py:fn"`, which is resolved relative to the suite directory (`scoring.checker_module`), so a frozen suite carries its own scoring code. A checker gets `(item, output)` and returns a float or `{"score": …, ...}`; a `tiers` dict in that result is printed per task by `run`. A checker function may define a `preflight` attribute, which the runner calls once before the first model call so environment problems fail early.
 - `tests/test_suites_conform.py` automatically checks every `suites/*` directory: it validates the suite, checks that the frozen hash matches, and checks that reference answers score 1.0 through the real scorer. It needs no per-suite test code. The legacy `schedules_v1`/`dialogue_v1` suites point at a checker module that no longer exists, so they skip there.
 - `scripts/author_*.py` regenerate suites. `author_schedules.py` needs the external generator via `--generator`. Use `examroom.authoring.templates.Builder` for templated items with answer rebalancing, and `examroom.authoring.openstax` for textbook extraction.
+- A templated generator that studyroom can draw fresh items from exposes `build(n, seed) -> dict[str, list[Item]]`. The output must be deterministic per `(n, seed)`, so reset any module-level state (such as `_TURNS`) at the start of the call. `crc_tools` and `crc_clinician` follow this. Item ids don't depend on the seed, so the caller must re-id items generated at a new seed.
 
 ## Leaderboard pipeline
 

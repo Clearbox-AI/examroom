@@ -1120,7 +1120,9 @@ def program_item(task, lang, i, prompt, target, checker, hard, tags):
 
 
 def build(n: int, seed: int = SEED) -> dict[str, list[Item]]:
+    """Deterministic per (n, seed): the round-robin restarts on every call."""
     rng = random.Random(seed)
+    _TURNS.clear()
     out = {f"{t}_{lg}": [] for t in MAX_TOKENS for lg in LANGS}
     seen: set[str] = set()
 
