@@ -642,8 +642,10 @@ def plausible(results: list[dict]) -> bool:
     return all(0.03 <= r["probability"] <= 0.97 and 0.01 <= r["ci95"][0] and r["ci95"][1] <= 0.99 for r in preds)
 
 
-def build(n: int) -> dict[str, list[Item]]:
-    rng = random.Random(SEED)
+def build(n: int, seed: int = SEED) -> dict[str, list[Item]]:
+    """Deterministic per (n, seed): the scenario round-robin restarts on every call."""
+    rng = random.Random(seed)
+    _TURNS.clear()
     items: dict[str, list[Item]] = {}
     for task, scen in SCENARIOS.items():
         for lang in LANGS:
@@ -670,7 +672,7 @@ def build(n: int) -> dict[str, list[Item]]:
 
 
 def main():
-    global SEED, _PROV_SEED
+    global _PROV_SEED
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default=str(SUITE_DIR))
     ap.add_argument("--n", type=int, default=PER_TASK)
@@ -679,8 +681,8 @@ def main():
     ap.add_argument("--status", default="DRAFT: needs clinician review of the Italian phrasing and the framing")
     a = ap.parse_args()
     if a.seed != SEED:
-        SEED, _PROV_SEED = a.seed, None
-    items = build(a.n)
+        _PROV_SEED = None
+    items = build(a.n, a.seed)
     tasks = [Task(name=name, file=f"{name}.jsonl", kind=Kind.AGENT, description=DESCRIPTIONS[name.rsplit("_", 1)[0]],
                   scoring={"system": SYSTEM, "max_turns": MAX_TURNS}) for name in items]
     meta = SuiteMeta(

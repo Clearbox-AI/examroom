@@ -1,0 +1,22 @@
+{
+  "name": "agent_example",
+  "version": "1.0",
+  "description": "Template for tool-calling suites: a bookshop support assistant answers customers through a mock order service (find_customer, list_orders, get_order). Not a ranked benchmark.",
+  "tasks": [
+    {
+      "name": "support_en",
+      "file": "support_en.jsonl",
+      "kind": "agent",
+      "description": "customer request -> tool calls -> answer; lookups, chained calls, errors, a request the tools cannot serve",
+      "scoring": {
+        "system": "You are the customer-support assistant of Lumen Books, an online bookshop. Through the tools you can look up customers and their orders; you cannot change, cancel or refund an order.\nRules:\n- Every order detail, date and amount you give must come from a tool result.\n- If a tool returns an error, tell the customer what was not found instead of guessing.\n- If the customer asks for something the tools cannot do, say so plainly.\n- Reply briefly, in plain text.",
+        "max_turns": 6,
+        "max_tokens": 300
+      }
+    }
+  ],
+  "meta": {
+    "status": "example",
+    "generator": "scripts/author_agent_example.py"
+  }
+}

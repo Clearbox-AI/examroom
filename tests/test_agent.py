@@ -66,6 +66,15 @@ def test_episode_runs_tools_and_scores(suite_dir):
     assert "-> add(" in detail["outputs"][0] and "FINAL: it is 15" in detail["outputs"][0]
 
 
+def test_render_is_the_episode_opening(suite_dir):
+    from examroom.scoring import render
+    task = Task(name="t", file="t.jsonl", kind=Kind.AGENT, scoring={"system": "sys"})
+    be = Scripted([{"content": "no tools", "tool_calls": []}])
+    score_item(_item(), task, be, root=suite_dir)
+    r = render(_item(), task, root=suite_dir)
+    assert r.messages == be.seen[0] and r.tools[0]["name"] == "add" and r.text is None
+
+
 def test_bad_arguments_are_reported_to_the_model(suite_dir):
     task = Task(name="t", file="t.jsonl", kind=Kind.AGENT)
     be = Scripted([_call("add", "{not json"), _call("add", '[1, 2]', 1), {"content": "?", "tool_calls": []}])

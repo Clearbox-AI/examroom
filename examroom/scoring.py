@@ -10,6 +10,7 @@ import math
 import re
 import string
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -101,7 +102,55 @@ def parse_letter(text: str, n_options: int) -> int | None:
     return LETTERS.index(m.group(1)) if m else None
 
 
-def _sampled(item: Item, task: Task, backend: Backend, prompt: str, judge) -> tuple[float, dict]:
+# --- what the model sees -------------------------------------------------------
+@dataclass(frozen=True)
+class Rendered:
+    """What a scorer sends the model for one item under one protocol.
+
+    text      likelihood protocols: the raw prefix the continuations are appended to
+              (never chat-templated); generation: the prompt `backend.generate` receives
+    messages  the conversation a chat backend sends: one user turn for generation,
+              [system?, user] for an agent episode; None for likelihood protocols
+    tools     the env's TOOLS for an agent episode
+    """
+    protocol: Kind
+    text: str | None = None
+    messages: list[dict] | None = None
+    tools: list[dict] | None = None
+
+
+def generation_prompt(item: Item, task: Task, protocol: Kind) -> str:
+    prompt = mcq_prompt(item, task) if protocol == Kind.CHOICE_GENERATE else item.prompt
+    instruction = task.scoring.get("instruction")
+    if instruction:  # run-time suffix for chat models that need "answer only" steering
+        # (an MCQ prompt then carries it twice: mcq_prompt also uses it in place of its default)
+        prompt = f"{prompt}\n\n{instruction}"
+    return prompt
+
+
+def episode_messages(item: Item, task: Task) -> list[dict]:
+    messages: list[dict] = []
+    if task.scoring.get("system"):
+        messages.append({"role": "system", "content": task.scoring["system"]})
+    messages.append({"role": "user", "content": item.prompt})
+    return messages
+
+
+def render(item: Item, task: Task, protocol: Kind | str | None = None, root: Path | None = None) -> Rendered:
+    """What the model sees for `item` under `protocol` (default: the item's own kind;
+    pass a ledger row's protocol to match a run whose backend fell back).  The scorers
+    build their prompts with the same helpers, so tools that turn items into training
+    data see exactly what the eval sends."""
+    protocol = Kind(protocol) if protocol else item.kind
+    if protocol in (Kind.CHOICE_LOGLIK, Kind.PAIR_LOGLIK):
+        return Rendered(protocol, text=item.prompt)
+    if protocol == Kind.AGENT:
+        return Rendered(protocol, messages=episode_messages(item, task), tools=checker_module(item.env, root).TOOLS)
+    text = generation_prompt(item, task, protocol)
+    return Rendered(protocol, text=text, messages=[{"role": "user", "content": text}])
+
+
+def _sampled(item: Item, task: Task, backend: Backend, protocol: Kind, judge) -> tuple[float, dict]:
     """Generate `item.samples` completions and average the judge over them.
 
     A judge may return a float in [0, 1] or a dict {"score": float, ...}; extra
@@ -111,10 +160,7 @@ def _sampled(item: Item, task: Task, backend: Backend, prompt: str, judge) -> tu
     max_tokens = task.scoring.get("max_tokens", item.max_tokens)
     # min_max_tokens (set by a run profile): a floor, so thinking runs get room to answer
     max_tokens = max(max_tokens, task.scoring.get("min_max_tokens", 0))
-    instruction = task.scoring.get("instruction")
-    if instruction:  # run-time suffix for chat models that need "answer only" steering
-        prompt = f"{prompt}\n\n{instruction}"
-    outs = backend.generate(prompt, max_tokens, temperature, item.samples)
+    outs = backend.generate(generation_prompt(item, task, protocol), max_tokens, temperature, item.samples)
     verdicts = [judge(o) for o in outs]
     scores = [v["score"] if isinstance(v, dict) else float(v) for v in verdicts]
     detail: dict[str, Any] = {"outputs": outs, "per_sample": scores}
@@ -126,7 +172,7 @@ def _sampled(item: Item, task: Task, backend: Backend, prompt: str, judge) -> tu
 
 def score_choice_generate(item: Item, task: Task, backend: Backend) -> tuple[float, dict]:
     n = len(item.options)
-    return _sampled(item, task, backend, mcq_prompt(item, task),
+    return _sampled(item, task, backend, Kind.CHOICE_GENERATE,
                     lambda o: float(parse_letter(o, n) == item.answer_idx))
 
 
@@ -138,12 +184,12 @@ def normalise_text(s: str) -> str:
 
 def score_exact(item: Item, task: Task, backend: Backend) -> tuple[float, dict]:
     tgt = normalise_text(item.target)
-    return _sampled(item, task, backend, item.prompt, lambda o: float(normalise_text(o) == tgt))
+    return _sampled(item, task, backend, Kind.EXACT, lambda o: float(normalise_text(o) == tgt))
 
 
 def score_regex(item: Item, task: Task, backend: Backend) -> tuple[float, dict]:
     rx = re.compile(item.target, re.I | re.S)
-    return _sampled(item, task, backend, item.prompt, lambda o: float(rx.search(o) is not None))
+    return _sampled(item, task, backend, Kind.REGEX, lambda o: float(rx.search(o) is not None))
 
 
 _SUP = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
@@ -224,12 +270,12 @@ def score_numeric(item: Item, task: Task, backend: Backend) -> tuple[float, dict
         err = abs(abs(x) - abs(target)) if use_abs else abs(x - target)
         return float(err <= eff_tol)
 
-    return _sampled(item, task, backend, item.prompt, judge)
+    return _sampled(item, task, backend, Kind.NUMERIC, judge)
 
 
 def score_program(item: Item, task: Task, backend: Backend, root: Path | None = None) -> tuple[float, dict]:
     checker = load_checker(item.checker, root)
-    return _sampled(item, task, backend, item.prompt, lambda o: checker(item, o))
+    return _sampled(item, task, backend, Kind.PROGRAM, lambda o: checker(item, o))
 
 
 # --- agent ---------------------------------------------------------------------
@@ -253,10 +299,7 @@ def run_episode(item: Item, task: Task, backend: Backend, env, max_tokens: int, 
     each tool call it makes is answered by `env.call(name, arguments, item.fixture)`,
     and the episode ends at the first turn without tool calls (the final answer) or
     after `max_turns` model turns.  Returns {"steps", "final", "stop"} for the checker."""
-    messages: list[dict] = []
-    if task.scoring.get("system"):
-        messages.append({"role": "system", "content": task.scoring["system"]})
-    messages.append({"role": "user", "content": item.prompt})
+    messages = episode_messages(item, task)
     steps: list[dict] = []
     for _ in range(task.scoring.get("max_turns", 8)):
         reply = backend.chat(messages, env.TOOLS, max_tokens, temperature)
